@@ -227,6 +227,10 @@ class Automaton:
         self.nodes.remove(node)
         node.destroy()
 
+    def change_speed(self, amount):
+        self.next_action_cooldown = max(10, min(100, self.next_action_cooldown + amount))
+        self.cooldown_counter = min(self.cooldown_counter, self.next_action_cooldown)
+
     def update(self):
         if not self.active or len(self.string) == 0:
             return
