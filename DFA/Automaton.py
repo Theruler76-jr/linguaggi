@@ -2,7 +2,9 @@ import pygame
 import random
 from math import sin, cos, atan2, dist, pi
 
-from helpers import get_bezier, text, play_blip
+import shared
+
+from helpers import get_bezier, text, play_blip, loaded
 from palette import (
     active_color,
     background_color,
@@ -48,25 +50,16 @@ class Node:
         text(surface, (self.x, self.y), self.name, 20, background_color, anti_aliased=True, is_centered=True)
 
     def destroy(self):
-        if self.is_root:
-            return
-
         nodes.remove(self)
-
-        for arc in self.outbound_arcs.copy():
-            arc.destroy()
-
-        for arc in self.inbound_arcs.copy():
-            if arc in arcs:
-                arc.destroy()
 
 
 class Arc:
 
-    def __init__(self, node_from, node_to):
+    def __init__(self, node_from, node_to, transition_chars=None):
         self.node_from = node_from
         self.node_to = node_to
-        self.transition_chars = []
+
+        self.transition_chars = transition_chars if transition_chars else []
 
         self.color = medium_color
         self.hovered = False
@@ -197,10 +190,16 @@ class Arc:
 
 class Automaton:
 
-    def __init__(self, display_width, display_height):
+    def __init__(self):
         self.nodes = []
+        self.arcs = []
 
-        self.start_node = Node(display_width / 2, display_height / 2, "S", is_root=True)
+        self.start_node = Node(
+            shared.DISPLAY_WIDTH / 2,
+            shared.DISPLAY_HEIGHT / 2,
+            "S",
+            is_root=True,
+        )
         self.start_node.color = active_color
 
         self.nodes.append(self.start_node)
@@ -216,16 +215,84 @@ class Automaton:
         self.string_index = 0
 
         automatons.append(self)
+        self.load()
 
-    def add_node(self, node):
+    def save(self):
+        raw = ""
+
+        for arc in self.arcs:
+            raw += f"{arc.node_from.name} {int(arc.node_from.x)} {int(arc.node_from.y)} {arc.node_to.name} {int(arc.node_to.x)} {int(arc.node_to.y)} {" ".join(arc.transition_chars)}\n"
+
+        with open(shared.WORKING_DIR / "save.dfa", "w") as file:
+            file.write(raw)
+
+
+    def load(self):
+        with open(shared.WORKING_DIR / "save.dfa", "r") as file:
+            raw = file.read()
+
+        if not raw: return
+
+        node_dict = {}
+        
+        for line in raw.split("\n"):
+
+            if not line: continue
+
+            arc_string = [substring for substring in line.split(" ") if substring]
+
+            if arc_string[0] not in node_dict:
+                node_dict[arc_string[0]] = Node(float(arc_string[1]), float(arc_string[2]), name=arc_string[0], is_root=arc_string[0] == 'S')
+                if arc_string[0] == 'S':
+                    self.nodes.remove(self.start_node)
+                    nodes.remove(self.start_node)
+                    self.start_node = node_dict[arc_string[0]]
+                    self.start_node.color = active_color
+                self.add_node(node_dict[arc_string[0]], should_save=False)
+
+            if arc_string[3] not in node_dict:
+                node_dict[arc_string[3]] = Node(float(arc_string[4]), float(arc_string[5]), name=arc_string[3], is_root=arc_string[3] == 'S')
+                if arc_string[3] == 'S':
+                    self.nodes.remove(self.start_node)
+                    nodes.remove(self.start_node)
+                    self.start_node = node_dict[arc_string[3]]
+                    self.start_node.color = active_color
+                self.add_node(node_dict[arc_string[3]], should_save=False)
+
+            self.add_arc(Arc(node_dict[arc_string[0]], node_dict[arc_string[3]], arc_string[6:]), should_save=False)
+
+
+    def add_node(self, node, should_save=True):
         self.nodes.append(node)
+
+        if should_save:
+            self.save()
+
+    def add_arc(self, arc, should_save=True):
+        self.arcs.append(arc)
+
+        if should_save:
+            self.save()
 
     def remove_node(self, node):
         if node.is_root:
             return
+        
+        for arc in node.outbound_arcs.copy():
+            self.remove_arc(arc)
+
+        for arc in node.inbound_arcs.copy():
+            self.remove_arc(arc)
 
         self.nodes.remove(node)
         node.destroy()
+        self.save()
+
+    def remove_arc(self, arc):
+        self.arcs.remove(arc)
+        arc.destroy()
+        self.save()
+
 
     def change_speed(self, amount):
         self.next_action_cooldown = max(10, min(100, self.next_action_cooldown + amount))
@@ -304,3 +371,33 @@ class Automaton:
 
         status_message = f"Automaton - {self.status}"
         text(display, (min_x - padding, min_y - padding - 35), status_message, 20, color, anti_aliased=True)
+
+
+    def draw_string(self, display):
+        if self.string:
+            font = loaded[35]
+            letter_widths = [font.size(letter)[0] for letter in self.string]
+            letter_spacing = 4
+            string_width = sum(letter_widths) + letter_spacing * (len(self.string) - 1)
+            letter_x = (display.get_width() - string_width) / 2
+            string_y = display.get_height() - shared.TEXTBOX_HEIGHT / 2
+
+            for index, (letter, letter_width) in enumerate(zip(self.string, letter_widths)):
+                letter_color = light_color
+                if index < self.string_index:
+                    letter_color = accepted_color
+                elif self.status == "working" and index == self.string_index:
+                    letter_color = active_color
+                elif self.status == "blocked" and index == self.string_index:
+                    letter_color = blocked_color
+
+                text(
+                    display,
+                    (letter_x + letter_width / 2, string_y),
+                    letter,
+                    35,
+                    letter_color,
+                    anti_aliased=True,
+                    is_centered=True,
+                )
+                letter_x += letter_width + letter_spacing

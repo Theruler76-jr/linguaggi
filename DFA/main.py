@@ -2,6 +2,8 @@ import pygame
 import sys
 from math import dist
 
+import shared
+
 from Automaton import (
     Arc,
     Automaton,
@@ -20,17 +22,15 @@ load_blip_sounds()
 pygame.font.init()
 load_fonts()
 
-display_width = pygame.display.Info().current_w
-display_height = pygame.display.Info().current_h
-
-display = pygame.display.set_mode((display_width, display_height))
+shared.DISPLAY_WIDTH = pygame.display.Info().current_w
+shared.DISPLAY_HEIGHT = pygame.display.Info().current_h
+display = pygame.display.set_mode((shared.DISPLAY_WIDTH, shared.DISPLAY_HEIGHT))
 pygame.display.set_caption("DFA Sandbox")
 
 clock = pygame.time.Clock()
 FPS = 60
 
-textbox_height = 100
-automaton = Automaton(display_width, display_height)
+automaton = Automaton()
 
 hovered_node = None
 selected_node = None
@@ -59,19 +59,19 @@ help_items = [
 
 
 def draw_help_menu(surface):
-    panel_width = min(700, display_width - 80)
-    panel_height = min(560, display_height - 80)
-    panel_x = (display_width - panel_width) // 2
-    panel_y = (display_height - panel_height) // 2
+    panel_width = min(700, shared.DISPLAY_WIDTH - 80)
+    panel_height = min(560, shared.DISPLAY_HEIGHT - 80)
+    panel_x = (shared.DISPLAY_WIDTH - panel_width) // 2
+    panel_y = (shared.DISPLAY_HEIGHT - panel_height) // 2
 
-    overlay = pygame.Surface((display_width, display_height), pygame.SRCALPHA)
+    overlay = pygame.Surface((shared.DISPLAY_WIDTH, shared.DISPLAY_HEIGHT), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 150))
     surface.blit(overlay, (0, 0))
 
     pygame.draw.rect(surface, background_color, (panel_x, panel_y, panel_width, panel_height), 0, 16)
     pygame.draw.rect(surface, light_color, (panel_x, panel_y, panel_width, panel_height), 4, 16)
 
-    text(surface, (display_width / 2, panel_y + 48), "DFA Sandbox", 42, active_color, anti_aliased=True, is_centered=True)
+    text(surface, (shared.DISPLAY_WIDTH / 2, panel_y + 48), "DFA Sandbox", 42, active_color, anti_aliased=True, is_centered=True)
 
     row_start = panel_y + 105
     row_spacing = min(48, (panel_height - 150) // len(help_items))
@@ -82,7 +82,7 @@ def draw_help_menu(surface):
         text(surface, (panel_x + 40, y), key, 22, medium_color, anti_aliased=True)
         text(surface, (panel_x + 40 + key_width, y), description, 22, light_color, anti_aliased=True)
 
-    text(surface, (display_width / 2, panel_y + panel_height - 38), "Press F1 or Escape to close", 20, medium_color, anti_aliased=True, is_centered=True)
+    text(surface, (shared.DISPLAY_WIDTH / 2, panel_y + panel_height - 38), "Press F1 or Escape to close", 20, medium_color, anti_aliased=True, is_centered=True)
 
 
 while True:
@@ -114,16 +114,19 @@ while True:
 
             elif event.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
                 automaton.change_speed(-10)
+                play_blip(2)
 
             elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
                 automaton.change_speed(10)
+                play_blip(0)
 
             elif event.key == pygame.K_BACKSPACE:
-                if mouse_y > display_height - textbox_height:
+                if mouse_y > shared.DISPLAY_HEIGHT - shared.TEXTBOX_HEIGHT:
                     automaton.string = automaton.string[:-1]
 
                 elif hovered_node:
                     automaton.remove_node(hovered_node)
+                    automaton.save()
                     play_blip(0)
 
                 else:
@@ -131,9 +134,11 @@ while True:
                         if arc.hovered:
                             if arc.transition_chars:
                                 arc.transition_chars.pop()
+                                automaton.save()
                                 play_blip(4)
                             else:
-                                arc.destroy()
+                                automaton.remove_arc(arc)
+                                automaton.save()
                                 play_blip(3)
                             break
 
@@ -141,8 +146,11 @@ while True:
                 automaton.active = not automaton.active
 
             elif event.unicode.lower() in "qwertyuiopasdfghjklzxcvbnm":
-                if mouse_y > display_height - textbox_height:
+                if mouse_y > shared.DISPLAY_HEIGHT - shared.TEXTBOX_HEIGHT:
                     automaton.string += event.unicode
+                    automaton.status = "inactive"
+                    automaton.update()
+                    automaton.active = False
                     play_blip(4)
 
                 else:
@@ -150,11 +158,12 @@ while True:
                         if arc.hovered:
                             if event.unicode not in arc.transition_chars:
                                 arc.transition_chars.append(event.unicode)
+                                automaton.save()
                                 play_blip(4)
                             break
 
         if event.type == pygame.MOUSEBUTTONDOWN and not help_visible:
-            if mouse_y > display_height - textbox_height:
+            if mouse_y > shared.DISPLAY_HEIGHT - shared.TEXTBOX_HEIGHT:
                 continue
 
             if event.button == 1:
@@ -186,7 +195,7 @@ while True:
                     node_to = hovered_node
 
                     if not any(arc.node_to is node_to for arc in node_from.outbound_arcs):
-                        Arc(node_from, node_to)
+                        automaton.add_arc(Arc(node_from, node_to))
                         play_blip(1)
 
                 node_from = None
@@ -227,18 +236,21 @@ while True:
     for node in nodes:
         node.draw(display)
 
-    pygame.draw.rect(display, background_color, ((0, display_height - textbox_height), (display_width, textbox_height)))
-    pygame.draw.rect(display, light_color if mouse_y > display_height - textbox_height else medium_color, ((0, display_height - textbox_height), (display_width, textbox_height)), 5, 10)
+    pygame.draw.rect(display, background_color, ((0, shared.DISPLAY_HEIGHT - shared.TEXTBOX_HEIGHT), (shared.DISPLAY_WIDTH, shared.TEXTBOX_HEIGHT)))
+    pygame.draw.rect(display, light_color if mouse_y > shared.DISPLAY_HEIGHT - shared.TEXTBOX_HEIGHT else medium_color, ((0, shared.DISPLAY_HEIGHT - shared.TEXTBOX_HEIGHT), (shared.DISPLAY_WIDTH, shared.TEXTBOX_HEIGHT)), 5, 10)
 
-    text(
-        display,
-        (display_width / 2, display_height - textbox_height / 2),
-        automaton.string if automaton.string else "Hover here to type in the string loaded onto the automaton's memory",
-        30,
-        light_color if automaton.string else medium_color,
-        anti_aliased=True,
-        is_centered=True,
-    )
+    if not automaton.string:
+        text(
+            display,
+            (shared.DISPLAY_WIDTH / 2, shared.DISPLAY_HEIGHT - shared.TEXTBOX_HEIGHT / 2),
+            "Hover here to type in the string loaded onto the automaton's memory",
+            30,
+            medium_color,
+            anti_aliased=True,
+            is_centered=True,
+        )
+
+    automaton.draw_string(display)
 
     if help_visible:
         draw_help_menu(display)

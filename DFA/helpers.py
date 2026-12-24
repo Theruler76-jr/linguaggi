@@ -1,10 +1,8 @@
-from pathlib import Path
-
 import pygame
 from math import comb
 
+import shared
 
-ASSET_DIR = Path(__file__).resolve().parent / "assets"
 blip_sounds = []
 loaded = {}
 debug = False
@@ -12,7 +10,7 @@ debug = False
 
 def load_blip_sounds():
     global blip_sounds
-    blip_sounds = [pygame.mixer.Sound(str(ASSET_DIR / f"blip{i}.wav")) for i in range(1, 6)]
+    blip_sounds = [pygame.mixer.Sound(str(shared.ASSET_DIR / f"blip{i}.wav")) for i in range(1, 6)]
 
 
 def play_blip(i):
@@ -20,7 +18,7 @@ def play_blip(i):
 
 
 def load_font(size: int) -> None:
-    loaded[size] = pygame.font.Font(str(ASSET_DIR / "Rubik-BoldItalic.ttf"), size)
+    loaded[size] = pygame.font.Font(str(shared.ASSET_DIR / "Rubik-BoldItalic.ttf"), size)
 
 
 def load_fonts() -> None:
