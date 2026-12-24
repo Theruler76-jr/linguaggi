@@ -228,7 +228,8 @@ class Automaton:
 
 
     def load(self):
-        with open(shared.WORKING_DIR / "save.dfa", "r") as file:
+        with open(shared.WORKING_DIR / "save.dfa", "a+") as file:
+            file.seek(0)
             raw = file.read()
 
         if not raw: return
